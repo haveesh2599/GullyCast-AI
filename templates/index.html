@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GullyCast AI · One-over chase</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="/static/ball.svg">
+  <script src="/static/score.js" defer></script>
+</head>
+<body data-voice="{{ 'on' if voice else 'off' }}">
+<header><div class="wrap bar">
+  <div class="brand"><img src="/static/ball.svg" width="34" height="34" alt="">GullyCast <span>AI</span></div>
+  <button class="ghost" id="new"><span aria-hidden="true">＋</span> New chase</button>
+</div></header>
+<main class="wrap">
+  <div class="title"><h1>One-over chase</h1><div class="status"><i></i> {{ 'Sarvam key loaded' if voice else 'Text & keypad mode' }}</div></div>
+  <div class="layout">
+    <div class="match">
+      <section class="board" aria-label="Scoreboard">
+        <svg viewBox="0 0 280 300" aria-hidden="true" class="field">
+          <g transform="rotate(32 145 154)" fill="none" stroke="#529e81">
+            <ellipse cx="145" cy="154" rx="132" ry="149" fill="#185744"/>
+            <ellipse cx="145" cy="154" rx="124" ry="141" stroke-width="2"/>
+            <ellipse cx="145" cy="154" rx="79" ry="99" stroke-dasharray="4 5"/>
+            <path d="M129 109h32v90h-32z" fill="#76a98a"/>
+            <path d="M125 121h40m-40 65h40m-31-72h22m-22 79h22" stroke="#ecf3d5" stroke-width="2"/>
+            <g fill="#a2d2b7" stroke="none"><circle cx="214" cy="180" r="4"/><circle cx="61" cy="112" r="4"/><circle cx="126" cy="265" r="4"/><circle cx="116" cy="209" r="4"/><circle cx="184" cy="94" r="4"/><circle cx="242" cy="129" r="4"/></g>
+            <path d="M145 186Q100 116 173 39" stroke="#ddfa6d" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 7"/>
+            <circle cx="173" cy="39" r="12" stroke="#dcff62" opacity=".45"/><circle cx="173" cy="39" r="6" fill="#dcff62" stroke="none"/>
+          </g>
+        </svg>
+        <div class="data">
+          <div class="eyebrow" id="teams">Indiranagar vs Yelahanka</div>
+          <div class="score"><strong id="runs">0</strong><span>/</span><strong id="wkts">0</strong></div>
+          <p class="stats">Overs <b id="overs">0.0</b> <em></em> Target <b id="target">12</b></p>
+          <p id="summary" aria-live="polite">12 runs needed from 6 balls.</p>
+        </div>
+        <div class="deliveries"><div class="between"><span class="eyebrow">This over</span><button id="undo" disabled>↶ Undo</button></div>
+        <div id="history" aria-label="Delivery history"></div></div>
+      </section>
+      <section class="commentary panel">
+        <div class="between"><h2>Commentary</h2>
+        <select id="lang" aria-label="Commentary language"><option value="en-IN">English</option><option value="kn-IN">ಕನ್ನಡ</option><option value="hi-IN">हिन्दी</option></select></div>
+        <div class="audio"><button id="listen" aria-label="Play commentary" title="Play commentary"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M7 4v16l13-8z" fill="currentColor"/></svg></button><p id="line" aria-live="polite">The chase is on.</p></div>
+        <div id="playNote" role="status"></div>
+      </section>
+    </div>
+    <section class="scorer panel">
+      <div class="between"><h2>Call the ball</h2><span id="count" class="eyebrow">Ball 1 of 6</span></div>
+      <button class="record" id="mic">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/></svg>
+        <span id="micText">Record a call</span>
+      </button>
+      <form id="call"><input type="text" maxlength="160" id="words" required aria-label="Type a delivery" placeholder="Try “Haveesh six hodidane”" autocomplete="off"><button type="submit" aria-label="Check typed call">Check</button></form>
+      <div class="divider">or tap a result</div>
+      <div id="pad">
+        {% for code, label in [('0','Dot'),('1','Single'),('2','Double'),('3','Three'),('4','Four'),('6','Six'),('Wd','Wide'),('Nb','No ball'),('W','Wicket')] %}
+        <button data-code="{{code}}" aria-pressed="false" aria-label="{{label}}"><b>{{code}}</b><small>{{label}}</small></button>
+        {% endfor %}
+      </div>
+      <p id="hint" role="status">Choose a result to review it.</p>
+      <button id="confirm" disabled>Confirm delivery</button>
+    </section>
+  </div>
+  <footer><span>One over · Two wickets · One run per extra</span><button id="help">How to play &amp; enable voice</button></footer>
+</main>
+<dialog id="setup">
+  <form id="settings">
+    <h2>New chase</h2><p>Start with six balls and two wickets. This replaces the current chase.</p>
+    <label>Batting team<input id="bat" required maxlength="22" value="Indiranagar"></label>
+    <label>Bowling team<input id="bowl" required maxlength="22" value="Yelahanka"></label>
+    <label>Runs to win<input id="goal" type="number" required min="1" max="99" value="12"></label>
+    <div class="between"><button type="button" class="close">Cancel</button><button class="dark" type="submit">Start chase</button></div>
+  </form>
+</dialog>
+<dialog id="instructions">
+  <h2>How to play</h2>
+  <p>Score one over with two wickets in hand. Record or type one call like “six”, “ನಾಲ್ಕು” or “wide”. You can also tap the keypad.</p>
+  <p>Review the result, correct it if needed, then confirm. A wide or no-ball adds one run and leaves the ball count unchanged. Combined extras, byes and free hits are outside this demo.</p>
+  <p>Choose a language to change commentary. To enable recording and audio, start the server with <code>python app.py --voice</code>, enter your key privately and reload.</p>
+  <p>Recording sends a short clip to Sarvam for transcription when it stops. Play sends the score commentary to Sarvam for speech. Both use your API credits. Typed calls stay local.</p>
+  <button class="dark close">Got it</button>
+</dialog>
+</body>
+</html>
