@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+*.key
+*.pem
+*.sqlite*
+*.wav
+*.webm
+*.mp3
+*.m4a
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
