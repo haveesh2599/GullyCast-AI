@@ -1,24 +1,40 @@
-"""Local prototype. All paid calls happen here, outside the browser."""
+"""GullyCast scoreboard. Voice requests stay on the server."""
 import base64
+from collections import deque
+from threading import Lock
+from time import monotonic
 from getpass import getpass
 import os
 import sys
 
-from flask import Flask, jsonify, render_template, request, Response
+from flask import Flask, jsonify, render_template, request, Response, redirect
 import requests
 
 from scoring import score, suggest
+from replay import replay_card
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 API = "https://api.sarvam.ai"
 AUDIO = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/wav": "wav"}
+usage = deque()
+usage_lock = Lock()
 
 
 @app.before_request
 def local_post():
     if request.method == "POST" and request.headers.get("X-GullyCast") != "scorer":
         return jsonify(error="Refresh the scoreboard and try again."), 403
+    if request.path in ("/api/speak", "/api/transcribe") and request.method == "POST":
+        # These limits apply to one running instance.
+        source = request.headers.get("X-Vercel-Forwarded-For", request.remote_addr) if os.getenv("VERCEL") else request.remote_addr
+        with usage_lock:
+            now = monotonic()
+            while usage and now - usage[0][0] >= 60:
+                usage.popleft()
+            if len(usage) >= 36 or sum(ip == source for _, ip in usage) >= 12:
+                return jsonify(error="Voice limit reached. Try again in a minute or use the keypad."), 429
+            usage.append((now, source))
 
 
 def sarvam(endpoint, **kwargs):
@@ -61,6 +77,45 @@ def index():
     return render_template("index.html", voice=bool(os.getenv("SARVAM_API_KEY", "").strip()))
 
 
+@app.get("/replay")
+def replay():
+    try:
+        events = request.args.get("events", "6,Wd,4,1").split(",")
+        target = int(request.args.get("target", "12"))
+        bat = (request.args.get("bat") or "Indiranagar").strip()[:22]
+        bowl = (request.args.get("bowl") or "Yelahanka").strip()[:22]
+        if len(events) > 105 or not bat or not bowl:
+            raise ValueError
+        score(events, target)
+    except ValueError:
+        return "Invalid replay. Check the link and try again.", 400
+    return render_template("replay.html", events=events, target=target, bat=bat, bowl=bowl,
+                           voice=bool(os.getenv("SARVAM_API_KEY", "").strip()))
+
+
+@app.get("/card.svg")
+def card():
+    raw = request.args.get("events", "")
+    events = raw.split(",") if raw else []
+    try:
+        target = int(request.args.get("target", "12"))
+        frame = replay_card(events, target, request.args.get("bat", "Indiranagar")[:22],
+                            request.args.get("bowl", "Yelahanka")[:22], request.args.get("language", "en-IN"))
+    except ValueError:
+        return "Invalid replay", 400
+    return Response(frame, mimetype="image/svg+xml", headers={"Content-Security-Policy": "default-src 'none'"})
+
+
+@app.get("/demo")
+def demo():
+    return render_template("demo.html")
+
+
+@app.get("/demo.mp4")
+def movie():
+    return redirect("https://gullycast-ai-demo.vercel.app/demo.mp4")
+
+
 def read_state():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -88,6 +143,8 @@ def transcribe():
     if audio is None or audio.mimetype not in AUDIO:
         raise ValueError("Use a short WebM, MP4, OGG or WAV recording.")
     clip = audio.read()
+    if len(clip) > 512 * 1024:
+        raise ValueError("Record a shorter clip.")
     if not clip:
         raise ValueError("No audio received. Try again.")
     data = sarvam("/speech-to-text",

@@ -27,6 +27,7 @@ function controls() {
   const done = !board || board.result !== "playing";
   $("confirm").disabled = !pending || busy || done;
   $("undo").disabled = !match.balls.length || busy;
+  $("quick").disabled = busy || done;
   $("new").disabled = $("lang").disabled = busy;
   $("mic").disabled = done || (busy && recorder?.state !== "recording");
   $("listen").disabled = !board || busy;
@@ -40,7 +41,7 @@ function controls() {
 function select(code, hint) {
   pending = code;
   const label = choices.find(b => b.dataset.code === code)?.getAttribute("aria-label");
-  $("hint").textContent = hint || (label ? label + " selected. Confirm or change it." :
+  $("hint").textContent = hint || (label ? label + " selected. Confirm or change it below." :
     "I couldn’t identify a single result. Pick one below.");
   $("confirm").textContent = label ? "Confirm " + label.toLowerCase() : "Confirm delivery";
   controls();
@@ -61,6 +62,12 @@ function draw() {
   $("target").textContent = match.target;
   $("teams").textContent = match.bat + " vs " + match.bowl;
   $("summary").textContent = board.summary;
+  $("miniScore").textContent = board.runs + "/" + board.wickets + " · " + $("overs").textContent;
+  $("miniNeed").textContent = board.summary;
+  $("replay").textContent = match.balls.length ? "View replay ↗" : "Sample replay ↗";
+  $("replay").href = match.balls.length ? "/replay?" + new URLSearchParams({
+    bat:match.bat, bowl:match.bowl, target:match.target, events:match.balls.join(",")
+  }) : "/replay";
   $("lang").value = match.language;
   $("line").lang = match.language;
   $("line").textContent = board.commentary;
@@ -87,7 +94,7 @@ async function update(next, keepChoice = false) {
     draw();
     if (!keepChoice) {
       $("words").value = "";
-      select(null, board.result === "playing" ? "Choose a result to review it." :
+      select(null, board.result === "playing" ? "Check a call or tap a result to review it." :
         "Chase complete. Undo or start a new chase.");
     }
     try {localStorage.setItem("gullycast-v1", JSON.stringify(match));} catch {}
@@ -98,7 +105,11 @@ async function update(next, keepChoice = false) {
 }
 
 choices.forEach(button => button.onclick = () => select(button.dataset.code));
-$("words").oninput = () => select(null, "Check the call before confirming.");
+function inputHint() {
+  $("call").querySelector("button").textContent = $("quick").checked ? "Score" : "Check";
+  select(null, $("quick").checked ? "A single result scores immediately. Undo to correct it." : "Check a call or tap a result to review it.");
+}
+$("quick").onchange = $("words").oninput = inputHint;
 $("confirm").onclick = () => {
   if (pending && !busy) update({...match, balls:[...match.balls, pending]});
 };
@@ -121,14 +132,18 @@ $("settings").onsubmit = event => {
 };
 
 async function proposal(path, body) {
+  let quickEvent;
   busy = true;
   select(null, "Checking the call…");
   try {
     const data = await post(path, body);
     if (data.text) $("words").value = data.text;
     select(data.event);
+    if (path === "suggest" && $("quick").checked && data.event &&
+        /^(?:[\p{L}\p{M}\p{N}]+|no[ -]ball)$/iu.test(body.text.trim())) quickEvent = data.event;
   } catch (e) {select(null, e.message);}
   finally {busy = false; controls();}
+  if (quickEvent) await update({...match, balls:[...match.balls, quickEvent]});
 }
 $("call").onsubmit = event => {
   event.preventDefault();

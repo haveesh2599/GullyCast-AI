@@ -1,5 +1,6 @@
 import base64
 import io
+from collections import deque
 import os
 import unittest
 from unittest.mock import patch
@@ -84,6 +85,41 @@ class API(unittest.TestCase):
         self.assertEqual(current["result"], "won")
         game["balls"].pop()
         self.assertEqual(self.post("score", json=game).json["need"], 1)
+
+    def test_replay(self):
+        self.assertEqual(self.client.get("/replay").status_code, 200)
+        self.assertEqual(self.client.get("/demo").status_code, 200)
+        self.assertEqual(self.client.get("/replay?events=W,W,4").status_code, 400)
+        self.assertEqual(self.client.get("/card.svg?language=xx").status_code, 400)
+        for lang in ("kn-IN", "hi-IN", "en-IN"):
+            frame = self.client.get("/card.svg", query_string={
+                "events":"6,Wd,4", "language":lang, "bat":"A <script> & B"})
+            self.assertEqual(frame.mimetype, "image/svg+xml")
+            self.assertIn(b"11/0", frame.data)
+            self.assertNotIn(b"<script>", frame.data)
+            self.assertIn(b"&lt;script&gt;", frame.data)
+            self.assertIn(score(["6","Wd","4"], 12, lang)["commentary"].replace("'", "&#x27;").encode(), frame.data)
+
+    @patch("app.requests.post")
+    def test_clip_limits(self, request):
+        res = self.post("transcribe", data={"file":(io.BytesIO(b"a" * 530000), "a.webm","audio/webm")})
+        self.assertEqual(res.status_code, 400)
+        request.assert_not_called()
+
+    @patch("app.usage", new_callable=deque)
+    @patch("app.requests.post")
+    def test_voice_burst_limit(self, request, recent):
+        for _ in range(12):
+            self.post("transcribe")
+        self.assertEqual(self.post("transcribe").status_code, 429)
+        self.assertEqual(self.post("score", json=self.state).status_code, 200)
+        request.assert_not_called()
+
+    def test_video_and_share(self):
+        self.assertIn(b"https://gullycast-ai-demo.vercel.app/demo.mp4", self.client.get("/demo").data)
+        page = self.client.get("/replay?bat=Riders&bowl=Kings&target=10&events=4,6")
+        self.assertIn(b'events = ["4", "6"], target = 10', page.data)
+        self.assertIn(b'bat: "Riders", bowl: "Kings"', page.data)
 
     def test_reject_untrusted_post(self):
         self.assertEqual(self.client.post("/api/speak", json=self.state).status_code, 403)

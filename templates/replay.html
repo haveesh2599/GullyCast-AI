@@ -1,0 +1,41 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GullyCast AI · Match replay</title><link rel="icon" href="/static/ball.svg">
+<link rel="stylesheet" href="/static/style.css"></head>
+<body><header><div class="wrap bar"><a class="brand" href="/"><img src="/static/ball.svg" width="34" height="34" alt="">GullyCast <span>AI</span></a><a class="ghost" href="/">Score a chase →</a></div></header>
+<main class="wrap replay"><div class="title"><h1>Match replay</h1><select id="language" aria-label="Commentary language"><option value="en-IN">English</option><option value="kn-IN">ಕನ್ನಡ</option><option value="hi-IN">हिन्दी</option></select></div>
+<img id="frame" alt="Chase scoreboard and cumulative runs graph" width="1280" height="720">
+<div class="transport"><button id="play" class="dark">Play over</button><button id="prev" aria-label="Previous delivery">←</button><input id="step" aria-label="Delivery" type="range" min="0" max="{{ events|length }}" value="{{ events|length }}"><button id="next" aria-label="Next delivery">→</button><span id="pos"></span>{% if voice %}<button id="hear">Listen</button>{% endif %}<button id="copy">Copy link</button></div>
+<p id="caption" aria-live="polite"></p><p id="warning" role="status"></p>
+<footer><span>Read-only replay · Includes confirmed calls only</span><a href="/">Start your own chase</a></footer></main>
+<script>
+const $ = id => document.getElementById(id), events = {{ events|tojson }}, target = {{ target|tojson }};
+const base = {bat: {{ bat|tojson }}, bowl: {{ bowl|tojson }}, target};
+let current = events.length, interval, sound, token = 0;
+const state = () => ({balls:events.slice(0,current),target,language:$("language").value});
+function pause(){clearInterval(interval);interval=null;$("play").textContent=current===events.length?"Play over":"Play";}
+function stopAudio(){ if(sound){sound.pause();URL.revokeObjectURL(sound.src);sound=null;} }
+async function send(path){
+ const resp = await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json","X-GullyCast":"scorer"},body:JSON.stringify(state())});
+ if(!resp.ok)throw Error((await resp.json()).error);
+ return resp;
+}
+async function show(n){
+ const id=++token;stopAudio();current=Math.max(0,Math.min(n,events.length));$("step").value=current;
+ if(current===events.length)pause();
+ $("prev").disabled=current===0;$("next").disabled=current===events.length;
+ $("pos").textContent=current+" / "+events.length;
+ $("frame").src="/card.svg?"+new URLSearchParams({...base,events:state().balls.join(","),language:state().language});
+ $("warning").textContent="";
+ try{const s=await (await send("score")).json();if(id===token)$("caption").textContent=s.runs+"/"+s.wickets+" · "+s.commentary;}
+ catch(e){if(id===token)$("warning").textContent=e.message;}
+}
+$("play").onclick=()=>{if(interval)return pause();if(current===events.length)show(0);$("play").textContent="Pause";interval=setInterval(()=>show(current+1),2600);};
+$("step").oninput=e=>{pause();show(+e.target.value);};
+$("prev").onclick=()=>{pause();show(current-1);};
+$("next").onclick=()=>{pause();show(current+1);};
+$("language").onchange=()=>show(current);
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(location.href);$("copy").textContent="Copied!";}catch{$("warning").textContent="Copy the URL from your address bar."; }};
+if($("hear"))$("hear").onclick=async()=>{pause();stopAudio();const id=++token;$("hear").disabled=true;try{const blob=await (await send("speak")).blob();if(id===token){sound=new Audio(URL.createObjectURL(blob));await sound.play();}}catch(e){$("warning").textContent=e.message;}finally{$("hear").disabled=false;}};
+show(current);
+</script></body></html>
